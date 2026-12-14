@@ -5,6 +5,7 @@
 import { createStore, del, get, set, values, delMany } from "idb-keyval";
 import type { Project } from "@/lib/types";
 
+// Storage names keep the original "kitdaw" spelling on purpose: renaming them would orphan saved projects.
 const projects = typeof indexedDB !== "undefined" ? createStore("kitdaw-projects", "projects") : undefined;
 const assets = typeof indexedDB !== "undefined" ? createStore("kitdaw-assets", "assets") : undefined;
 

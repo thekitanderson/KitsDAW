@@ -43,7 +43,7 @@ export default function ProjectsDialog({ onClose }: { onClose: () => void }) {
               useUi.getState().set({ busy: "Packing backup…" });
               try {
                 const zip = await actions.exportBundle(useProject.getState().project!);
-                download(zip as Uint8Array<ArrayBuffer>, `${current.name}.kitdaw.zip`, "application/zip");
+                download(zip as Uint8Array<ArrayBuffer>, `${current.name}.kitsdaw.zip`, "application/zip");
               } finally {
                 useUi.getState().set({ busy: null });
               }

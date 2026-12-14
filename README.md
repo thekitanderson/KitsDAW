@@ -1,4 +1,4 @@
-# KitDAW
+# KitsDAW
 
 Personal browser DAW. Spec: [`Browser DAW spec.md`](./Browser%20DAW%20spec.md).
 

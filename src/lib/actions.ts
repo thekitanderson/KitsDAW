@@ -281,7 +281,7 @@ export async function exportBundle(p: Project): Promise<Uint8Array> {
 /** Restore a backup as a new project (fresh ids, so it can't collide with the original). */
 export async function importBundle(file: File) {
   const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
-  if (!entries["project.json"]) throw new Error("Not a KitDAW backup (no project.json)");
+  if (!entries["project.json"]) throw new Error("Not a KitsDAW backup (no project.json)");
   const p = JSON.parse(strFromU8(entries["project.json"])) as Project;
   const map = new Map<string, string>();
   const assets: Record<string, Asset> = {};

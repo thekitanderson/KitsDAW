@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "KitDAW",
+  title: "KitsDAW",
   description: "Personal browser DAW",
   robots: { index: false, follow: false },
 };
