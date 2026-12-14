@@ -1,4 +1,7 @@
 "use client";
+import * as cloud from "@/storage/cloud";
+import * as jobs from "@/lib/jobs";
+import { Credits } from "./ElevenCredits";
 import type { Draft } from "immer";
 import { useProject, useUi } from "@/lib/store";
 import type { Clip, FxChain, LimiterSettings, Project } from "@/lib/types";
@@ -200,6 +203,38 @@ function ClipEditor({ c }: { c: Clip }) {
       </div>
       {c.loop && <p className="hint">Drag the clip&apos;s right edge to repeat the loop.</p>}
       <MusicEditor c={c} />
+      <StemSplit c={c} />
+    </div>
+  );
+}
+
+function StemSplit({ c }: { c: Clip }) {
+  const signedIn = useUi(() => cloud.signedIn());
+  const eleven = useUi((s) => s.eleven);
+  const running = useProject((s) => s.project?.jobs?.some((j) => j.kind === "split" && j.clipId === c.id));
+  const [variation, setVariation] = useState<"six_stems_v1" | "two_stems_v1">("six_stems_v1");
+  return (
+    <div className="music">
+      <h3>Stems (ElevenLabs)</h3>
+      {!signedIn ? (
+        <p className="hint">Sign in to split clips into stems.</p>
+      ) : eleven && !eleven.configured ? (
+        <p className="hint">ElevenLabs isn&apos;t set up (ELEVENLABS_API_KEY).</p>
+      ) : (
+        <>
+          <div className="row">
+            <select value={variation} onChange={(e) => setVariation(e.target.value as typeof variation)}>
+              <option value="six_stems_v1">6 stems: vocals, drums, bass, guitar, piano, other</option>
+              <option value="two_stems_v1">2 stems: vocals + accompaniment</option>
+            </select>
+            <button disabled={running} onClick={() => void jobs.splitClip(c.id, variation)}>
+              {running ? "Splitting…" : "Split to stems"}
+            </button>
+          </div>
+          <p className="hint">Splits this clip&apos;s whole file. Each stem gets a track lined up with this clip; this track is muted.</p>
+          <Credits />
+        </>
+      )}
     </div>
   );
 }

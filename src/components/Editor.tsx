@@ -5,6 +5,8 @@ import { engine } from "@/audio/engine";
 import * as actions from "@/lib/actions";
 import { saveProject } from "@/storage/db";
 import { queueSave } from "@/storage/cloud";
+import * as cloud from "@/storage/cloud";
+import * as jobs from "@/lib/jobs";
 import TopBar from "./TopBar";
 import Timeline from "./Timeline";
 import Mixer from "./Mixer";
@@ -42,6 +44,21 @@ function useAutosave() {
       unsub();
       window.removeEventListener("beforeunload", onUnload);
     };
+  }, []);
+}
+
+/** Resume following ElevenLabs jobs whenever a project with pending jobs is open. */
+function useJobs() {
+  useEffect(() => {
+    const check = (id?: string) => {
+      const p = useProject.getState().project;
+      if (p?.jobs?.length && cloud.signedIn()) jobs.poll();
+      if (id !== undefined) void jobs.refreshEleven();
+    };
+    check("");
+    return useProject.subscribe((s, prev) => {
+      if (s.project?.id !== prev.project?.id) check(s.project?.id);
+    });
   }, []);
 }
 
@@ -102,6 +119,7 @@ export default function Editor() {
     actions.boot().catch((e) => useUi.getState().toast(`Startup failed: ${(e as Error).message}`, "error"));
   }, []);
   useEngineSync();
+  useJobs();
   useAutosave();
   useShortcuts();
 

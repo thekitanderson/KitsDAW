@@ -8,6 +8,8 @@ import { engine } from "@/audio/engine";
 import { usePlayhead } from "./hooks";
 import ProjectsDialog from "./ProjectsDialog";
 import ExportDialog from "./ExportDialog";
+import GenerateDialog from "./GenerateDialog";
+import * as cloud from "@/storage/cloud";
 
 function Clock() {
   const t = usePlayhead();
@@ -84,8 +86,10 @@ function NumberField({ value, min, max, step, onCommit, width = 52, title }: { v
 function Jobs() {
   const analyzing = useUi((s) => s.analyzing.length);
   const stretching = useUi((s) => s.stretching);
-  if (!analyzing && !stretching) return null;
-  const parts = [];
+  const pending = useProject((s) => s.project?.jobs) ?? [];
+  const steps = useUi((s) => s.jobSteps);
+  if (!analyzing && !stretching && !pending.length) return null;
+  const parts = pending.map((j) => `${j.label}: ${steps[j.id] ?? "waiting"}`);
   if (analyzing) parts.push(`Detecting tempo/key (${analyzing})`);
   if (stretching) parts.push(`Stretching (${stretching})`);
   return <span className="jobs">{parts.join(" · ")}…</span>;
@@ -137,7 +141,8 @@ export default function TopBar() {
   const redoLabel = useProject((s) => s.future[s.future.length - 1]?.label);
   const { playing, snapOn, grid, pxPerSec, saveState, set } = useUi();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [dialog, setDialog] = useState<"projects" | "export" | null>(null);
+  const [dialog, setDialog] = useState<"projects" | "export" | "generate" | null>(null);
+  const canCloud = useUi(() => cloud.signedIn());
   const [name, setName] = useState(p.name);
   useEffect(() => setName(p.name), [p.name]);
 
@@ -214,11 +219,15 @@ export default function TopBar() {
 
       <div className="group right">
         <Meter />
+        {canCloud && (
+          <button onClick={() => setDialog("generate")} title="Generate a part with ElevenLabs">Generate</button>
+        )}
         <button className="primary" onClick={() => setDialog("export")}>Export</button>
       </div>
 
       {dialog === "projects" && <ProjectsDialog onClose={() => setDialog(null)} />}
       {dialog === "export" && <ExportDialog onClose={() => setDialog(null)} />}
+      {dialog === "generate" && <GenerateDialog onClose={() => setDialog(null)} />}
     </header>
   );
 }

@@ -58,7 +58,7 @@ class HttpError extends Error {
   }
 }
 
-async function call(path: string, init?: RequestInit): Promise<Response> {
+export async function call(path: string, init?: RequestInit): Promise<Response> {
   const r = await fetch(path, { ...init, cache: "no-store" });
   if (r.status === 401) {
     lostSession();
@@ -67,7 +67,7 @@ async function call(path: string, init?: RequestInit): Promise<Response> {
   return r;
 }
 
-async function failed(r: Response): Promise<never> {
+export async function failed(r: Response): Promise<never> {
   let msg = `${r.status}`;
   try {
     msg = ((await r.json()) as { error?: string }).error ?? msg;
@@ -124,6 +124,14 @@ export async function downloadAsset(assetId: string, mime: string): Promise<Blob
   await db.saveAsset(assetId, blob);
   await markUploaded(assetId);
   return blob;
+}
+
+/** Make sure one asset's audio is in the cloud (ElevenLabs jobs read it from there). */
+export async function ensureUploaded(assetId: string) {
+  if (await get(assetId, uploaded)) return;
+  const blob = await db.loadAsset(assetId);
+  if (!blob) throw new Error("This clip's audio isn't in this browser");
+  await uploadAsset(assetId, blob);
 }
 
 async function uploadMissing(p: Project) {

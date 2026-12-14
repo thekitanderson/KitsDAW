@@ -76,6 +76,7 @@ function TrackHeader({ t }: { t: Track }) {
   const [name, setName] = useState(t.name);
   useEffect(() => setName(t.name), [t.name]);
   const active = fxTarget?.kind === "track" && fxTarget.id === t.id;
+  const splitting = useProject((s) => s.project?.jobs?.some((j) => j.kind === "split" && j.trackId === t.id));
   const upd = (label: string, fn: (tr: Track) => void) =>
     apply(label, (d) => {
       const tr = d.tracks.find((x) => x.id === t.id);
@@ -91,6 +92,7 @@ function TrackHeader({ t }: { t: Track }) {
         onBlur={() => name.trim() && name !== t.name && upd("Rename track", (tr) => void (tr.name = name.trim()))}
         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
       />
+      {splitting && <span className="track-job">Splitting to stems…</span>}
       <div className="track-buttons">
         <button className={t.mute ? "on mute" : ""} onClick={() => upd(t.mute ? "Unmute" : "Mute", (tr) => void (tr.mute = !tr.mute))} title="Mute">M</button>
         <button className={t.solo ? "on solo" : ""} onClick={() => upd(t.solo ? "Unsolo" : "Solo", (tr) => void (tr.solo = !tr.solo))} title="Solo">S</button>

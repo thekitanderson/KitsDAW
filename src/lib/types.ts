@@ -129,4 +129,19 @@ export type Project = {
   master: Master;
   createdAt: number;
   updatedAt: number;
+  /** ElevenLabs jobs started from this project whose results haven't been placed yet (phase 4). */
+  jobs?: PendingJob[];
+};
+
+/** A server-side ElevenLabs job, as the project remembers it until its result lands. */
+export type PendingJob = {
+  id: string;
+  kind: "split" | "generate";
+  label: string;
+  /** split: the clip whose audio is being split (stems line up with it). */
+  clipId?: string;
+  trackId?: string;
+  /** generate: where the new clip goes (timeline seconds). */
+  at?: number;
+  startedAt: number;
 };

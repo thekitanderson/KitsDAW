@@ -116,6 +116,10 @@ type UiState = {
   uploading: number;
   /** Last cloud save error, shown on hover over the status. */
   cloudError: string | null;
+  /** Live progress text of ElevenLabs jobs, by job id. */
+  jobSteps: Record<string, string>;
+  /** ElevenLabs setup and credits (null until asked). */
+  eleven: ElevenInfo | null;
   toasts: { id: number; text: string; kind: "info" | "error" }[];
   set: (s: Partial<UiState>) => void;
   toast: (text: string, kind?: "info" | "error") => void;
@@ -125,6 +129,12 @@ export type Account = {
   configured: boolean;
   user: { email: string; name: string } | null;
   storage: "blob" | "local" | "none" | null;
+};
+export type ElevenInfo = {
+  configured: boolean;
+  format?: string;
+  credits?: { tier: string; used: number; limit: number; resetsAt: number | null } | null;
+  error?: string | null;
 };
 export type CloudState = "off" | "saved" | "saving" | "offline" | "error" | "conflict";
 
@@ -148,6 +158,8 @@ export const useUi = create<UiState>((set) => ({
   cloud: "off",
   uploading: 0,
   cloudError: null,
+  jobSteps: {},
+  eleven: null,
   toasts: [],
   set: (s) => set(s),
   toast: (text, kind = "info") => {

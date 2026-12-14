@@ -17,6 +17,17 @@ Personal browser DAW. Spec: [`Browser DAW spec.md`](./Browser%20DAW%20spec.md).
 
 **Phase 3:** cloud save. Google sign-in locked to an allowlist; projects and audio saved to a private Vercel Blob store.
 
+**Phase 4:** ElevenLabs. Stem split of any clip and single-part generation, run as server-side background jobs on Kit's own API key.
+
+## ElevenLabs
+
+- **Split to stems** (clip inspector): sends the clip's whole file to ElevenLabs stem separation (6 stems, or 2: vocals + accompaniment). Each stem lands on its own track, lined up with the clip it came from; the original track is muted. One undo step.
+- **Generate** (top bar): a prompt pre-filled with project tempo and key, a length in bars, instrumental on by default. The result lands on a new track at the playhead. "Keep only" runs a stem split on the result and keeps that stem, for when a prompt doesn't return one clean instrument (costs extra credits).
+- Jobs run on the server after the request returns, so editing carries on; progress shows in the top bar and on the track. A job is remembered on the project, so a reload or another device picks it up. Vercel's 5-minute function limit applies: a job that runs longer fails with a message.
+- Remaining credits (as ElevenLabs reports them) show in the Generate dialog and the stems panel.
+- Output format: `mp3_44100_192`, the best the Creator plan allows. Lossless (`pcm_44100`) needs Pro; the server would then also need to wrap raw PCM as WAV, which isn't built yet.
+- API details come from ElevenLabs' official SDK (`@elevenlabs/elevenlabs-js`); the key stays on the server.
+
 ## Cloud save
 
 - Signed out (or for anyone not on the allowlist), the app works as before: projects live in this browser only.
@@ -24,7 +35,7 @@ Personal browser DAW. Spec: [`Browser DAW spec.md`](./Browser%20DAW%20spec.md).
 - Opening a project uses whichever copy is newer, this browser's or the cloud's; audio missing in this browser downloads on open.
 - Two devices: if the cloud copy changed since this device loaded it, saving pauses and the top bar shows "Changed elsewhere · choose". Pick the other device's version or overwrite it with this one.
 - The Projects dialog lists cloud and browser projects together and shows the cloud storage total.
-- Storage layout: `projects/<id>.json` and `audio/<assetId>`. No Postgres yet; it arrives with the phase 4 job runner if it's needed.
+- Storage layout: `projects/<id>.json`, `audio/<assetId>` and `jobs/<id>.json`. No Postgres yet; it arrives with the phase 4 job runner if it's needed.
 
 ### Setup (Vercel environment variables)
 
@@ -32,7 +43,9 @@ Personal browser DAW. Spec: [`Browser DAW spec.md`](./Browser%20DAW%20spec.md).
 | --- | --- |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth web client. Redirect URI: `https://kitsdaw.com/api/auth/callback` (plus `http://localhost:3000/api/auth/callback` for local dev). |
 | `ALLOWED_EMAILS` | Google addresses allowed to sign in, comma-separated. To let a friend in, add theirs. Removing one signs that account out on its next request. |
-| `BLOB_READ_WRITE_TOKEN` | Set by Vercel when the private Blob store is connected to the project. |
+| `BLOB_STORE_ID` / `BLOB_READ_WRITE_TOKEN` | Set by Vercel when the private Blob store is connected to the project (either works). |
+| `ELEVENLABS_API_KEY` | Kit's ElevenLabs key; enables Split to stems and Generate. |
+| `ELEVENLABS_OUTPUT_FORMAT` | Optional, default `mp3_44100_192`. |
 | `AUTH_SECRET` | Optional. Signs session cookies; defaults to a key derived from the Google client secret. |
 
 Sign-in is hidden until the Google variables and the allowlist are set. Locally, without `BLOB_READ_WRITE_TOKEN`, cloud files go to `.data/blob/` (git-ignored).

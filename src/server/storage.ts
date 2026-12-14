@@ -60,6 +60,25 @@ export async function writeJson(pathname: string, data: unknown): Promise<void> 
   await fs.rename(full + ".tmp", full);
 }
 
+/** Store raw bytes (server-side writes, e.g. ElevenLabs results). */
+export async function writeBytes(pathname: string, data: Uint8Array, type: string): Promise<void> {
+  if (mode() === "blob") {
+    await put(pathname, Buffer.from(data), { access: "private", allowOverwrite: true, addRandomSuffix: false, contentType: type });
+    return;
+  }
+  const full = local(pathname);
+  await fs.mkdir(path.dirname(full), { recursive: true });
+  await fs.writeFile(full, data);
+  await fs.writeFile(full + ".type", type);
+}
+
+/** Read a stored file fully into memory. */
+export async function readBytes(pathname: string): Promise<{ data: Uint8Array; type: string } | null> {
+  const f = await readStream(pathname);
+  if (!f) return null;
+  return { data: new Uint8Array(await new Response(f.body).arrayBuffer()), type: f.type };
+}
+
 export async function listFiles(prefix: string): Promise<StoredFile[]> {
   if (mode() === "blob") {
     const out: StoredFile[] = [];
