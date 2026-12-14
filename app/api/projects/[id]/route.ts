@@ -1,3 +1,4 @@
+import { logged } from "@/server/http";
 import type { Project } from "@/lib/types";
 import { unauthorized, userFrom, validId } from "@/server/auth";
 import { deleteProject, loadProject, saveProject } from "@/server/projects";
@@ -14,15 +15,15 @@ async function guard(req: Request, ctx: Ctx): Promise<Response | string> {
   return validId(id) ? id : Response.json({ error: "Bad id" }, { status: 400 });
 }
 
-export async function GET(req: Request, ctx: Ctx) {
+export const GET = logged("/api/projects/[id]", async (req: Request, ctx: Ctx) => {
   const id = await guard(req, ctx);
   if (typeof id !== "string") return id;
   const p = await loadProject(id);
   return p ? Response.json(p, { headers: { "Cache-Control": "no-store" } }) : Response.json({ error: "Not found" }, { status: 404 });
-}
+});
 
 /** Body: { project, base: cloud updatedAt the client last saw (or null), force?: true } */
-export async function PUT(req: Request, ctx: Ctx) {
+export const PUT = logged("/api/projects/[id]", async (req: Request, ctx: Ctx) => {
   const id = await guard(req, ctx);
   if (typeof id !== "string") return id;
   let body: { project?: Project; base?: number | null; force?: boolean };
@@ -37,11 +38,11 @@ export async function PUT(req: Request, ctx: Ctx) {
   }
   const r = await saveProject(p, body.base ?? null, body.force === true);
   return r.ok ? Response.json({ ok: true, updatedAt: p.updatedAt }) : Response.json({ error: "conflict", cloudUpdatedAt: r.cloudUpdatedAt }, { status: 409 });
-}
+});
 
-export async function DELETE(req: Request, ctx: Ctx) {
+export const DELETE = logged("/api/projects/[id]", async (req: Request, ctx: Ctx) => {
   const id = await guard(req, ctx);
   if (typeof id !== "string") return id;
   await deleteProject(id);
   return new Response(null, { status: 204 });
-}
+});

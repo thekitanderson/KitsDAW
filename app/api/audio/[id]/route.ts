@@ -1,3 +1,4 @@
+import { logged } from "@/server/http";
 import { unauthorized, userFrom, validId } from "@/server/auth";
 import { audioPath } from "@/server/projects";
 import { mode, readStream, writeLocalStream } from "@/server/storage";
@@ -7,7 +8,7 @@ export const maxDuration = 300;
 
 type Ctx = { params: Promise<{ id: string }> };
 
-export async function GET(req: Request, ctx: Ctx) {
+export const GET = logged("/api/audio/[id]", async (req: Request, ctx: Ctx) => {
   if (!(await userFrom(req))) return unauthorized();
   const { id } = await ctx.params;
   if (!validId(id)) return Response.json({ error: "Bad id" }, { status: 400 });
@@ -21,14 +22,14 @@ export async function GET(req: Request, ctx: Ctx) {
   };
   if (f.size != null) headers["Content-Length"] = String(f.size);
   return new Response(f.body, { headers });
-}
+});
 
 /** Local development only. On Vercel the browser uploads straight to Blob (see /api/blob). */
-export async function PUT(req: Request, ctx: Ctx) {
+export const PUT = logged("/api/audio/[id]", async (req: Request, ctx: Ctx) => {
   if (!(await userFrom(req))) return unauthorized();
   if (mode() !== "local") return Response.json({ error: "Upload through /api/blob" }, { status: 400 });
   const { id } = await ctx.params;
   if (!validId(id) || !req.body) return Response.json({ error: "Bad request" }, { status: 400 });
   await writeLocalStream(audioPath(id), req.body, req.headers.get("content-type") ?? "application/octet-stream");
   return Response.json({ ok: true });
-}
+});

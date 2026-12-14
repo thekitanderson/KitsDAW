@@ -209,10 +209,12 @@ async function run() {
           continue;
         }
         errorShown = false;
+        ui().set({ cloudError: null });
       } catch (e) {
         if (!pending.has(id)) pending.set(id, p);
         if ((e as HttpError).status === 401) return;
-        ui().set({ cloud: "error" });
+        ui().set({ cloud: "error", cloudError: (e as Error).message });
+        console.error("Cloud save failed:", e);
         if (!errorShown) ui().toast(`Cloud save failed (${(e as Error).message}). Saved in this browser; retrying.`, "error");
         errorShown = true;
         retry = setTimeout(() => void run(), RETRY_MS);

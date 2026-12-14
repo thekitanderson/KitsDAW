@@ -114,6 +114,8 @@ type UiState = {
   cloud: CloudState;
   /** Audio files waiting to upload or uploading. */
   uploading: number;
+  /** Last cloud save error, shown on hover over the status. */
+  cloudError: string | null;
   toasts: { id: number; text: string; kind: "info" | "error" }[];
   set: (s: Partial<UiState>) => void;
   toast: (text: string, kind?: "info" | "error") => void;
@@ -145,6 +147,7 @@ export const useUi = create<UiState>((set) => ({
   account: null,
   cloud: "off",
   uploading: 0,
+  cloudError: null,
   toasts: [],
   set: (s) => set(s),
   toast: (text, kind = "info") => {

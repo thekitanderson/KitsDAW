@@ -1,10 +1,11 @@
+import { logged } from "@/server/http";
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { unauthorized, userFrom } from "@/server/auth";
 
 export const dynamic = "force-dynamic";
 
 /** Issues short-lived tokens so the browser can upload audio straight to the private Blob store. */
-export async function POST(req: Request) {
+export const POST = logged("/api/blob", async (req: Request) => {
   if (!(await userFrom(req))) return unauthorized();
   try {
     const body = (await req.json()) as HandleUploadBody;
@@ -20,4 +21,4 @@ export async function POST(req: Request) {
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: 400 });
   }
-}
+});

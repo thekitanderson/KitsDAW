@@ -95,6 +95,7 @@ function SaveStatus({ saveState }: { saveState: "saved" | "saving" | "error" }) 
   const account = useUi((s) => s.account);
   const cloudState = useUi((s) => s.cloud);
   const uploading = useUi((s) => s.uploading);
+  const cloudError = useUi((s) => s.cloudError);
   if (saveState === "error") return <span className="save error">Not saved</span>;
   if (cloudState === "off") {
     return (
@@ -112,7 +113,7 @@ function SaveStatus({ saveState }: { saveState: "saved" | "saving" | "error" }) 
     saved: saveState === "saving" ? "Saving…" : "Saved to cloud",
     saving: uploading ? `Uploading ${uploading} file${uploading > 1 ? "s" : ""}…` : "Saving…",
     offline: "Offline · saved in browser",
-    error: "Cloud save failed · retrying",
+    error: `Cloud save failed · retrying${cloudError ? `: ${cloudError}` : ""}`,
     conflict: "Changed elsewhere · choose",
   };
   const cls = cloudState === "error" || cloudState === "conflict" ? "error" : cloudState === "saved" && saveState !== "saving" ? "saved" : "saving";
