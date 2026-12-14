@@ -1,0 +1,109 @@
+import { create } from "zustand";
+import { applyPatches, enablePatches, produceWithPatches, type Draft, type Patch } from "immer";
+import type { Project } from "./types";
+import type { Grid } from "./clipOps";
+
+enablePatches();
+
+type Entry = { label: string; patches: Patch[]; inverse: Patch[]; key?: string; time: number };
+
+const MAX_HISTORY = 500;
+const COALESCE_MS = 1500;
+
+type ProjectState = {
+  project: Project | null;
+  past: Entry[];
+  future: Entry[];
+  /** Replace the project and clear history (open / new). */
+  load: (p: Project) => void;
+  /**
+   * Apply an undoable edit. Edits sharing a `coalesce` key within 1.5 s
+   * merge into one undo step (slider drags, typing).
+   */
+  apply: (label: string, recipe: (d: Draft<Project>) => void, coalesce?: string) => void;
+  undo: () => void;
+  redo: () => void;
+};
+
+export const useProject = create<ProjectState>((set, get) => ({
+  project: null,
+  past: [],
+  future: [],
+  load: (p) => set({ project: p, past: [], future: [] }),
+  apply: (label, recipe, coalesce) => {
+    const { project, past } = get();
+    if (!project) return;
+    const [next, patches, inverse] = produceWithPatches(project, recipe);
+    if (patches.length === 0) return;
+    const now = Date.now();
+    const last = past[past.length - 1];
+    let nextPast: Entry[];
+    if (coalesce && last && last.key === coalesce && now - last.time < COALESCE_MS) {
+      const merged: Entry = {
+        label,
+        key: coalesce,
+        time: now,
+        patches: [...last.patches, ...patches],
+        inverse: [...inverse, ...last.inverse],
+      };
+      nextPast = [...past.slice(0, -1), merged];
+    } else {
+      nextPast = [...past, { label, patches, inverse, key: coalesce, time: now }].slice(-MAX_HISTORY);
+    }
+    set({ project: next, past: nextPast, future: [] });
+  },
+  undo: () => {
+    const { project, past, future } = get();
+    const e = past[past.length - 1];
+    if (!project || !e) return;
+    set({ project: applyPatches(project, e.inverse), past: past.slice(0, -1), future: [...future, e] });
+  },
+  redo: () => {
+    const { project, past, future } = get();
+    const e = future[future.length - 1];
+    if (!project || !e) return;
+    set({ project: applyPatches(project, e.patches), past: [...past, { ...e, key: undefined }], future: future.slice(0, -1) });
+  },
+}));
+
+export type FxTarget = { kind: "track"; id: string } | { kind: "master" };
+
+type UiState = {
+  selection: string[]; // clip ids
+  fxTarget: FxTarget | null;
+  pxPerSec: number;
+  snapOn: boolean;
+  grid: Grid;
+  playing: boolean;
+  /** Playhead position when stopped/paused (timeline seconds). */
+  cursor: number;
+  scrollLeft: number;
+  viewWidth: number;
+  saveState: "saved" | "saving" | "error";
+  busy: string | null;
+  toasts: { id: number; text: string; kind: "info" | "error" }[];
+  set: (s: Partial<UiState>) => void;
+  toast: (text: string, kind?: "info" | "error") => void;
+};
+
+let toastId = 0;
+export const useUi = create<UiState>((set) => ({
+  selection: [],
+  fxTarget: null,
+  pxPerSec: 40,
+  snapOn: true,
+  grid: "1",
+  playing: false,
+  cursor: 0,
+  scrollLeft: 0,
+  viewWidth: 1000,
+  saveState: "saved",
+  busy: null,
+  toasts: [],
+  set: (s) => set(s),
+  toast: (text, kind = "info") => {
+    const id = ++toastId;
+    set((st) => ({ toasts: [...st.toasts, { id, text, kind }] }));
+    setTimeout(() => set((st) => ({ toasts: st.toasts.filter((t) => t.id !== id) })), kind === "error" ? 7000 : 3500);
+  },
+}));
