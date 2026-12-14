@@ -3,7 +3,8 @@ import { unzipSync, zipSync, strToU8, strFromU8 } from "fflate";
 import { useProject, useUi } from "./store";
 import type { Asset, Clip, Project } from "./types";
 import { newProject, newTrack, uid } from "./defaults";
-import { clipEnd, crossfadeOverlaps, setLoop, splitClip } from "./clipOps";
+import { clipEnd, crossfadeOverlaps, effectiveSourceBpm, effectiveSourceKey, migrateClip, setLoop, setProjectTempo, splitClip } from "./clipOps";
+import { analyze } from "@/audio/analysis";
 import { engine } from "@/audio/engine";
 import { AUDIO_EXT, baseName, decodeAudio, isZipName, mimeFor } from "@/audio/decode";
 import * as db from "@/storage/db";
@@ -31,10 +32,30 @@ export async function openProject(p: Project) {
       missing.push(a.name);
     }
   }
+  for (const c of p.clips) migrateClip(c);
   P().load(p);
   db.setLastProjectId(p.id);
   ui().set({ busy: null });
   if (missing.length) ui().toast(`Missing audio: ${missing.join(", ")}`, "error");
+  for (const a of Object.values(p.assets)) if (!a.analysis) void analyzeAsset(a.id);
+}
+
+/** Detect tempo/key in the background and store it on the asset (not an undo step). */
+export async function analyzeAsset(assetId: string) {
+  const buf = engine.buffers.get(assetId);
+  if (!buf || ui().analyzing.includes(assetId)) return;
+  ui().set({ analyzing: [...ui().analyzing, assetId] });
+  try {
+    const a = await analyze(buf);
+    P().silent((d) => {
+      const asset = d.assets[assetId];
+      if (asset) asset.analysis = a;
+    });
+  } catch (e) {
+    ui().toast(`Tempo/key detection failed: ${(e as Error).message}`, "error");
+  } finally {
+    ui().set({ analyzing: ui().analyzing.filter((id) => id !== assetId) });
+  }
 }
 
 export async function createProject() {
@@ -138,12 +159,20 @@ export async function importFiles(files: File[], at = 0, trackId?: string) {
         fadeIn: 0,
         fadeOut: 0,
         gain: 0,
+        sourceBpm: null,
+        sourceKey: null,
+        warp: false,
+        keyLock: false,
+        transpose: 0,
+        rate: 1,
+        pitch: 0,
       };
       d.clips.push(c);
       newClipIds.push(c.id);
     }
   });
   ui().set({ selection: newClipIds });
+  for (const { asset } of decoded) void analyzeAsset(asset.id);
   const mb = engine.memoryBytes() / 2 ** 20;
   if (mb > 2048) ui().toast(`Decoded audio in memory: ${Math.round(mb)} MB. The browser may slow down.`, "error");
 }
@@ -298,8 +327,78 @@ export async function importBundle(file: File) {
     name: `${p.name} (restored)`,
     assets,
     clips: p.clips.map((c) => ({ ...c, assetId: map.get(c.assetId) ?? c.assetId })),
+    // analysis travels with assets
     updatedAt: Date.now(),
   };
   await db.saveProject(restored);
   await openProject(restored);
+}
+
+// ---------- Tempo and key ----------
+
+/** Project tempo change: every clip keeps its bar position; followers re-stretch. */
+export function setTempo(bpm: number) {
+  const p = P().project;
+  if (!p || bpm === p.bpm) return;
+  const k = p.bpm / bpm;
+  P().apply("Set tempo", (d) => setProjectTempo(d as Project, bpm));
+  ui().set({ cursor: ui().cursor * k });
+  engine.seek(ui().cursor);
+}
+
+export function setKey(key: string) {
+  P().apply("Set key", (d) => void (d.key = key));
+}
+
+type ClipMusic = Partial<Pick<Clip, "sourceBpm" | "sourceKey" | "warp" | "keyLock" | "transpose">>;
+
+export function updateClipsMusic(ids: string[], patch: ClipMusic, label: string, coalesce?: string) {
+  const set = new Set(ids);
+  P().apply(label, (d) => {
+    for (const c of d.clips) if (set.has(c.id)) Object.assign(c, patch);
+  }, coalesce);
+}
+
+/** Follow project tempo and key, where the clip's tempo/key is known. */
+export function matchSelection(on: boolean) {
+  const p = P().project;
+  if (!p) return;
+  const sel = new Set(ui().selection);
+  let skipped = 0;
+  P().apply(on ? "Match tempo & key" : "Unmatch tempo & key", (d) => {
+    for (const c of d.clips) {
+      if (!sel.has(c.id)) continue;
+      if (!on) {
+        c.warp = false;
+        c.keyLock = false;
+        continue;
+      }
+      const bpm = effectiveSourceBpm(c as Clip, d as Project);
+      const key = effectiveSourceKey(c as Clip, d as Project);
+      c.warp = !!bpm;
+      c.keyLock = !!key && !!d.key;
+      if (!bpm) skipped++;
+    }
+  });
+  if (skipped) ui().toast(`${skipped} clip(s) have no tempo yet. Wait for detection or type one in.`);
+}
+
+/** Take project tempo and key from a clip (its detected or typed values). */
+export function projectFromClip(id: string) {
+  const p = P().project;
+  const c = p?.clips.find((x) => x.id === id);
+  if (!p || !c) return;
+  const bpm = c.sourceBpm ?? p.assets[c.assetId]?.analysis?.bpm ?? null;
+  const key = effectiveSourceKey(c, p);
+  if (!bpm && !key) {
+    ui().toast("This clip has no tempo or key yet.");
+    return;
+  }
+  const k = bpm ? p.bpm / bpm : 1;
+  P().apply("Project tempo & key from clip", (d) => {
+    if (bpm) setProjectTempo(d as Project, bpm);
+    if (key) d.key = key;
+  });
+  ui().set({ cursor: ui().cursor * k });
+  engine.seek(ui().cursor);
 }

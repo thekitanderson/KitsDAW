@@ -1,8 +1,9 @@
 "use client";
 import { memo, useEffect, useRef, useState } from "react";
 import { useProject, useUi } from "@/lib/store";
-import type { Clip } from "@/lib/types";
-import { clipEnd, envelope, segments, setFades, sourceAt, trimLeft, trimRight } from "@/lib/clipOps";
+import type { Analysis, Clip } from "@/lib/types";
+import { LOW_BPM_CONFIDENCE, LOW_KEY_STRENGTH } from "@/audio/analysis";
+import { clipEnd, envelope, segments, setFades, shortKey, sourceAt, trimLeft, trimRight } from "@/lib/clipOps";
 import { engine } from "@/audio/engine";
 import { dbToGain } from "@/audio/graph";
 import { rangeMinMax } from "@/audio/peaks";
@@ -40,7 +41,7 @@ function Waveform({ clip, color, pxPerSec, visL, visR }: { clip: Clip; color: st
       if (tau > clip.duration) break;
       const s = sourceAt(clip, tau);
       const a = Math.floor(s * sr);
-      const b = Math.max(a + 1, Math.floor((s + 1 / pxPerSec) * sr));
+      const b = Math.max(a + 1, Math.floor((s + clip.rate / pxPerSec) * sr));
       const [lo, hi] = rangeMinMax(buf, peaks, a, b);
       const k = envelope(clip, tau) * gain * amp;
       const y0 = mid - Math.min(1, hi) * k;
@@ -61,15 +62,39 @@ function Waveform({ clip, color, pxPerSec, visL, visR }: { clip: Clip; color: st
   return <canvas ref={ref} className="wave" style={{ left: x0, width: w, height: H }} />;
 }
 
+/** "92 BPM · Dm" from detection or override; "?" marks a low-confidence guess. */
+function MusicBadge({ clip, analysis, analyzing, ready }: { clip: Clip; analysis?: Analysis; analyzing: boolean; ready: boolean }) {
+  const bpm = clip.sourceBpm ?? analysis?.bpm;
+  const key = clip.sourceKey ?? analysis?.key ?? null;
+  const bpmLow = clip.sourceBpm == null && analysis && analysis.bpmConfidence < LOW_BPM_CONFIDENCE;
+  const keyLow = clip.sourceKey == null && analysis && analysis.keyStrength < LOW_KEY_STRENGTH;
+  const parts: string[] = [];
+  if (bpm) parts.push(`${bpm}${bpmLow ? "?" : ""} BPM`);
+  if (key) parts.push(`${shortKey(key)}${keyLow ? "?" : ""}`);
+  const changes: string[] = [];
+  if (Math.abs(clip.rate - 1) > 1e-6) changes.push(`×${clip.rate.toFixed(3)}`);
+  if (clip.pitch) changes.push(`${clip.pitch > 0 ? "+" : ""}${clip.pitch} st`);
+  return (
+    <div className="music-badge" title="Clip tempo and key (detected or typed). ? = low-confidence detection.">
+      {analyzing && !parts.length ? "detecting…" : parts.join(" · ")}
+      {changes.length > 0 && <b>{changes.join(" ")}</b>}
+      {!ready && <i>stretching…</i>}
+    </div>
+  );
+}
+
 type Props = {
   clip: Clip;
+  analysis?: Analysis;
+  analyzing: boolean;
+  ready: boolean;
   color: string;
   trackIndex: Map<string, number>;
   snapper: (t: number, bypass?: boolean) => number;
   visible: [number, number];
 };
 
-function ClipViewImpl({ clip, color, trackIndex, snapper, visible }: Props) {
+function ClipViewImpl({ clip, analysis, analyzing, ready, color, trackIndex, snapper, visible }: Props) {
   const pxPerSec = useUi((s) => s.pxPerSec);
   const selected = useUi((s) => s.selection.includes(clip.id));
   const [preview, setPreview] = useState<Clip | null>(null);
@@ -149,7 +174,7 @@ function ClipViewImpl({ clip, color, trackIndex, snapper, visible }: Props) {
 
   return (
     <div
-      className={`clip ${selected ? "selected" : ""} ${preview ? "dragging" : ""} ${c.loop ? "looped" : ""}`}
+      className={`clip ${ready ? "" : "pending"} ${selected ? "selected" : ""} ${preview ? "dragging" : ""} ${c.loop ? "looped" : ""}`}
       style={{ left, width, transform: rowShift ? `translateY(${rowShift}px)` : undefined, ["--clip" as string]: color }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -161,6 +186,7 @@ function ClipViewImpl({ clip, color, trackIndex, snapper, visible }: Props) {
       onDoubleClick={(e) => e.stopPropagation()}
     >
       <Waveform clip={c} color={color} pxPerSec={pxPerSec} visL={visible[0]} visR={visible[1]} />
+      {width > 70 && <MusicBadge clip={c} analysis={analysis} analyzing={analyzing} ready={ready} />}
       <div className="clip-name">
         {c.loop ? "⟳ " : ""}
         {c.name}
@@ -186,5 +212,5 @@ function laneAt(x: number, y: number): string | undefined {
 }
 
 export default memo(ClipViewImpl, (a, b) =>
-  a.clip === b.clip && a.color === b.color && a.trackIndex === b.trackIndex && a.visible[0] === b.visible[0] && a.visible[1] === b.visible[1] && a.snapper === b.snapper,
+  a.clip === b.clip && a.analysis === b.analysis && a.analyzing === b.analyzing && a.ready === b.ready && a.color === b.color && a.trackIndex === b.trackIndex && a.visible[0] === b.visible[0] && a.visible[1] === b.visible[1] && a.snapper === b.snapper,
 );

@@ -18,7 +18,13 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
 
   const run = async () => {
     try {
-      const r = await exportProject(p, engine.buffers, opts, { mix, stems }, setProgress);
+      if (p.clips.some((c) => !engine.isReady(c))) {
+        setProgress("Stretching audio…");
+        await engine.ensureAllVariants(p);
+      }
+      const missing = p.clips.filter((c) => !engine.isReady(c)).map((c) => c.name);
+      if (missing.length) throw new Error(`audio not ready for ${[...new Set(missing)].join(", ")}`);
+      const r = await exportProject(p, engine.bufferFor, opts, { mix, stems }, setProgress);
       if (r.clipped.length) toast(`Clipped above 0 dBFS: ${r.clipped.join(", ")}. Lower the level or export 32-bit float.`, "error");
       else toast("Export done.");
       onClose();

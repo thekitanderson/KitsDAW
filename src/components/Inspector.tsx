@@ -3,7 +3,10 @@ import type { Draft } from "immer";
 import { useProject, useUi } from "@/lib/store";
 import type { Clip, FxChain, LimiterSettings, Project } from "@/lib/types";
 import { defaultFx, defaultMaster } from "@/lib/defaults";
-import { formatBars, formatTime } from "@/lib/clipOps";
+import { effectiveSourceBpm, effectiveSourceKey, formatBars, formatTime, keyShift } from "@/lib/clipOps";
+import { KEYS } from "@/lib/defaults";
+import { LOW_BPM_CONFIDENCE, LOW_KEY_STRENGTH } from "@/audio/analysis";
+import { useEffect, useState } from "react";
 import * as actions from "@/lib/actions";
 import { Slider, fmtDb, fmtHz, fmtMs, fmtPct } from "./controls";
 
@@ -95,6 +98,81 @@ function LimiterEditor({ l }: { l: LimiterSettings }) {
   );
 }
 
+function BpmField({ value, placeholder, onCommit }: { value: number | null; placeholder: string; onCommit: (v: number | null) => void }) {
+  const [v, setV] = useState(value == null ? "" : String(value));
+  useEffect(() => setV(value == null ? "" : String(value)), [value]);
+  const commit = () => {
+    if (v.trim() === "") return value != null && onCommit(null);
+    const n = Number(v);
+    if (Number.isFinite(n) && n >= 20 && n <= 400) onCommit(Math.round(n * 100) / 100);
+    else setV(value == null ? "" : String(value));
+  };
+  return (
+    <input
+      className="num"
+      style={{ width: 70 }}
+      type="number"
+      step={0.01}
+      placeholder={placeholder}
+      value={v}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+    />
+  );
+}
+
+function MusicEditor({ c }: { c: Clip }) {
+  const p = useProject((s) => s.project)!;
+  const analyzing = useUi((s) => s.analyzing.includes(c.assetId));
+  const a = p.assets[c.assetId]?.analysis;
+  const bpm = effectiveSourceBpm(c, p);
+  const key = effectiveSourceKey(c, p);
+  const ids = [c.id];
+  const detected = analyzing
+    ? "detecting…"
+    : a
+      ? `${a.bpm ?? "—"} BPM${a.bpm && a.bpmConfidence < LOW_BPM_CONFIDENCE ? " (unsure)" : ""} · ${a.key ?? "—"}${a.key && a.keyStrength < LOW_KEY_STRENGTH ? " (unsure)" : ""}`
+      : "not analysed";
+  return (
+    <div className="music">
+      <h4>Tempo &amp; key</h4>
+      <div className="kv">
+        <span>Detected</span>
+        <b>{detected}</b>
+      </div>
+      <label className="slider">
+        <span className="slider-label">Clip tempo</span>
+        <BpmField value={c.sourceBpm} placeholder={a?.bpm ? String(a.bpm) : "BPM"} onCommit={(v) => actions.updateClipsMusic(ids, { sourceBpm: v }, "Clip tempo")} />
+        <span className="slider-value">{c.sourceBpm != null ? "typed" : a?.bpm ? "detected" : ""}</span>
+      </label>
+      <label className="slider">
+        <span className="slider-label">Clip key</span>
+        <select value={c.sourceKey ?? ""} onChange={(e) => actions.updateClipsMusic(ids, { sourceKey: e.target.value || null }, "Clip key")}>
+          <option value="">{a?.key ? `Detected: ${a.key}` : "Unknown"}</option>
+          {KEYS.filter(Boolean).map((k) => (
+            <option key={k} value={k}>{k}</option>
+          ))}
+        </select>
+        <span className="slider-value">{c.sourceKey ? "typed" : ""}</span>
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={c.warp} disabled={!bpm} onChange={(e) => actions.updateClipsMusic(ids, { warp: e.target.checked }, e.target.checked ? "Follow tempo" : "Unfollow tempo")} />
+        Follow project tempo {c.warp && bpm ? `(${bpm} → ${p.bpm} BPM, ×${c.rate.toFixed(3)})` : !bpm ? "(needs a tempo)" : ""}
+      </label>
+      {c.warp && bpm && Math.abs(p.bpm / bpm - c.rate) > 1e-6 && <p className="hint warn">Stretch limited to ×0.5–×2; this clip can&apos;t reach {p.bpm} BPM.</p>}
+      <label className="check">
+        <input type="checkbox" checked={c.keyLock} disabled={!key || !p.key} onChange={(e) => actions.updateClipsMusic(ids, { keyLock: e.target.checked }, e.target.checked ? "Follow key" : "Unfollow key")} />
+        Follow project key {c.keyLock && key && p.key ? `(${key} → ${p.key}, ${keyShift(key, p.key) >= 0 ? "+" : ""}${keyShift(key, p.key)} st)` : !p.key ? "(set a project key)" : !key ? "(needs a key)" : ""}
+      </label>
+      <Slider label="Transpose" value={c.transpose} min={-12} max={12} step={1} def={0} format={(v) => `${v > 0 ? "+" : ""}${v} st`} onChange={(v) => actions.updateClipsMusic(ids, { transpose: Math.round(v) }, "Transpose", `tr:${c.id}`)} />
+      <div className="clip-actions">
+        <button onClick={() => actions.projectFromClip(c.id)} disabled={!bpm && !key} title="Set project tempo and key to this clip's">Use for project</button>
+      </div>
+    </div>
+  );
+}
+
 function ClipEditor({ c }: { c: Clip }) {
   const p = useProject((s) => s.project)!;
   const cursor = useUi((s) => s.cursor);
@@ -121,6 +199,7 @@ function ClipEditor({ c }: { c: Clip }) {
         <button className="danger" onClick={actions.deleteSelection} title="Delete">Delete</button>
       </div>
       {c.loop && <p className="hint">Drag the clip&apos;s right edge to repeat the loop.</p>}
+      <MusicEditor c={c} />
     </div>
   );
 }
@@ -175,6 +254,10 @@ export default function Inspector() {
             <button onClick={actions.duplicateSelection}>Duplicate</button>
             <button onClick={actions.crossfadeSelection}>Crossfade</button>
             <button className="danger" onClick={actions.deleteSelection}>Delete</button>
+          </div>
+          <div className="clip-actions">
+            <button onClick={() => actions.matchSelection(true)} title="Follow project tempo and key">Match tempo &amp; key</button>
+            <button onClick={() => actions.matchSelection(false)}>Unmatch</button>
           </div>
         </div>
       )}

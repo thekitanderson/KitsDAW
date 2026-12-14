@@ -100,7 +100,8 @@ export default function ProjectsDialog({ onClose }: { onClose: () => void }) {
         </ul>
         <footer className="hint">
           Projects are stored in this browser only until cloud save ships. Clearing site data deletes them; back up anything you care about.
-          {est && ` Browser storage used: ${mb(est.usage)}.`} Decoded audio in memory: {mb(engine.memoryBytes())}.
+          {est && ` Browser storage used: ${mb(est.usage)}.`} Decoded audio in memory: {mb(engine.memoryBytes())}. Source code:{" "}
+          <a href="https://github.com/thekitanderson/KitsDAW" target="_blank" rel="noreferrer">github.com/thekitanderson/KitsDAW</a> (tempo/key detection uses Essentia.js, AGPL-3.0).
         </footer>
       </div>
     </div>

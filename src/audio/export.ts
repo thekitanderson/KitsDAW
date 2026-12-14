@@ -1,6 +1,7 @@
 import { zipSync } from "fflate";
 import type { Project } from "@/lib/types";
 import { projectEnd } from "@/lib/clipOps";
+import type { Clip } from "@/lib/types";
 import { createMaster, createTrackChannel, LIMITER_LOOKAHEAD_SEC, LIMITER_URL, scheduleClips } from "./graph";
 import { encodeWav, type BitDepth } from "./wav";
 
@@ -26,7 +27,9 @@ function peakDb(chs: Float32Array[]): number {
 /** Every export spans bar 1 to the end of the last clip plus the tail, so files line up. */
 export const exportLength = (p: Project, o: ExportOptions) => projectEnd(p) + o.tail;
 
-export async function renderMix(p: Project, buffers: Map<string, AudioBuffer>, o: ExportOptions): Promise<Rendered> {
+export type BufferFor = (c: Clip) => AudioBuffer | undefined;
+
+export async function renderMix(p: Project, buffers: BufferFor, o: ExportOptions): Promise<Rendered> {
   const frames = Math.ceil(exportLength(p, o) * o.sampleRate);
   // The master limiter delays by its lookahead; render extra and trim it off the front.
   const la = Math.round(o.sampleRate * LIMITER_LOOKAHEAD_SEC);
@@ -47,7 +50,7 @@ export async function renderMix(p: Project, buffers: Map<string, AudioBuffer>, o
 }
 
 /** One track through its own inserts, volume and pan. No master bus. Mute/solo ignored. */
-export async function renderStem(p: Project, trackId: string, buffers: Map<string, AudioBuffer>, o: ExportOptions): Promise<Rendered> {
+export async function renderStem(p: Project, trackId: string, buffers: BufferFor, o: ExportOptions): Promise<Rendered> {
   const t = p.tracks.find((x) => x.id === trackId);
   if (!t) throw new Error("Track not found");
   const frames = Math.ceil(exportLength(p, o) * o.sampleRate);
@@ -79,7 +82,7 @@ export type ExportResult = { clipped: string[] };
 
 export async function exportProject(
   p: Project,
-  buffers: Map<string, AudioBuffer>,
+  buffers: BufferFor,
   o: ExportOptions,
   what: { mix: boolean; stems: boolean },
   onProgress: (msg: string) => void,

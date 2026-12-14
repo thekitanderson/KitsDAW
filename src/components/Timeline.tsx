@@ -6,6 +6,7 @@ import type { Clip, Track } from "@/lib/types";
 import * as actions from "@/lib/actions";
 import { usePlayhead } from "./hooks";
 import ClipView from "./ClipView";
+import { engine } from "@/audio/engine";
 import { HEADER_W, RULER_H, TRACK_H } from "./layout";
 
 
@@ -113,6 +114,8 @@ export default function Timeline() {
   const pendingScroll = useRef<number | null>(null);
   const snapper = useSnapper();
   const [dropHint, setDropHint] = useState(false);
+  const analyzing = useUi((s) => s.analyzing);
+  useUi((s) => s.audioVersion); // re-render when stretched audio becomes ready
 
   const contentSec = Math.max(projectEnd(p) + 60, (viewWidth - HEADER_W) / pxPerSec);
   const contentW = Math.ceil(contentSec * pxPerSec);
@@ -238,6 +241,9 @@ export default function Timeline() {
                 <ClipView
                   key={c.id}
                   clip={c}
+                  analysis={p.assets[c.assetId]?.analysis}
+                  analyzing={analyzing.includes(c.assetId)}
+                  ready={engine.isReady(c)}
                   color={t.color}
                   trackIndex={trackIndex}
                   snapper={snapper}

@@ -1,7 +1,7 @@
 import { create } from "zustand";
-import { applyPatches, enablePatches, produceWithPatches, type Draft, type Patch } from "immer";
+import { applyPatches, enablePatches, produce, produceWithPatches, type Draft, type Patch } from "immer";
 import type { Project } from "./types";
-import type { Grid } from "./clipOps";
+import { normalizeProject, type Grid } from "./clipOps";
 
 enablePatches();
 
@@ -23,17 +23,28 @@ type ProjectState = {
   apply: (label: string, recipe: (d: Draft<Project>) => void, coalesce?: string) => void;
   undo: () => void;
   redo: () => void;
+  /**
+   * Change the project without an undo step: background results such as
+   * tempo/key detection. Keep these to fields no command edits.
+   */
+  silent: (recipe: (d: Draft<Project>) => void) => void;
 };
+
+/** Derived clip fields (rate/pitch) follow tempo, key and detection everywhere. */
+const normalized = (p: Project) => produce(p, (d) => normalizeProject(d as Project));
 
 export const useProject = create<ProjectState>((set, get) => ({
   project: null,
   past: [],
   future: [],
-  load: (p) => set({ project: p, past: [], future: [] }),
+  load: (p) => set({ project: normalized(p), past: [], future: [] }),
   apply: (label, recipe, coalesce) => {
     const { project, past } = get();
     if (!project) return;
-    const [next, patches, inverse] = produceWithPatches(project, recipe);
+    const [next, patches, inverse] = produceWithPatches(project, (d) => {
+      recipe(d);
+      normalizeProject(d as Project);
+    });
     if (patches.length === 0) return;
     const now = Date.now();
     const last = past[past.length - 1];
@@ -56,13 +67,23 @@ export const useProject = create<ProjectState>((set, get) => ({
     const { project, past, future } = get();
     const e = past[past.length - 1];
     if (!project || !e) return;
-    set({ project: applyPatches(project, e.inverse), past: past.slice(0, -1), future: [...future, e] });
+    set({ project: normalized(applyPatches(project, e.inverse)), past: past.slice(0, -1), future: [...future, e] });
   },
   redo: () => {
     const { project, past, future } = get();
     const e = future[future.length - 1];
     if (!project || !e) return;
-    set({ project: applyPatches(project, e.patches), past: [...past, { ...e, key: undefined }], future: future.slice(0, -1) });
+    set({ project: normalized(applyPatches(project, e.patches)), past: [...past, { ...e, key: undefined }], future: future.slice(0, -1) });
+  },
+  silent: (recipe) => {
+    const { project } = get();
+    if (!project) return;
+    set({
+      project: produce(project, (d) => {
+        recipe(d);
+        normalizeProject(d as Project);
+      }),
+    });
   },
 }));
 
@@ -81,6 +102,12 @@ type UiState = {
   viewWidth: number;
   saveState: "saved" | "saving" | "error";
   busy: string | null;
+  /** Asset ids being analysed for tempo/key. */
+  analyzing: string[];
+  /** Bumped whenever stretched audio becomes ready (redraw badges, reschedule). */
+  audioVersion: number;
+  /** Number of stretch renders queued or running. */
+  stretching: number;
   toasts: { id: number; text: string; kind: "info" | "error" }[];
   set: (s: Partial<UiState>) => void;
   toast: (text: string, kind?: "info" | "error") => void;
@@ -99,6 +126,9 @@ export const useUi = create<UiState>((set) => ({
   viewWidth: 1000,
   saveState: "saved",
   busy: null,
+  analyzing: [],
+  audioVersion: 0,
+  stretching: 0,
   toasts: [],
   set: (s) => set(s),
   toast: (text, kind = "info") => {

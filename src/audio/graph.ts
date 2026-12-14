@@ -200,7 +200,7 @@ export function createMaster(ctx: BaseAudioContext, m: Master, bpm: number, with
 export function scheduleClips(
   ctx: BaseAudioContext,
   clips: Clip[],
-  buffers: Map<string, AudioBuffer>,
+  bufferFor: (c: Clip) => AudioBuffer | undefined,
   inputs: Map<string, AudioNode>,
   timelineFrom: number,
   when: number,
@@ -209,7 +209,7 @@ export function scheduleClips(
   const toCtx = (t: number) => when + (t - timelineFrom);
 
   for (const c of clips) {
-    const buf = buffers.get(c.assetId);
+    const buf = bufferFor(c); // time axis: source seconds / c.rate
     const dest = inputs.get(c.trackId);
     if (!buf || !dest) continue;
     if (c.start + c.duration <= timelineFrom) continue;
@@ -236,7 +236,7 @@ export function scheduleClips(
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.connect(g);
-      const offset = s.src + cut;
+      const offset = s.src / c.rate + cut;
       const dur = Math.min(s.dur - cut, buf.duration - offset);
       if (dur <= 0) continue;
       src.start(toCtx(s.at + cut), offset, dur);

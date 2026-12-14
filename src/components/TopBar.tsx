@@ -81,6 +81,16 @@ function NumberField({ value, min, max, step, onCommit, width = 52, title }: { v
   );
 }
 
+function Jobs() {
+  const analyzing = useUi((s) => s.analyzing.length);
+  const stretching = useUi((s) => s.stretching);
+  if (!analyzing && !stretching) return null;
+  const parts = [];
+  if (analyzing) parts.push(`Detecting tempo/key (${analyzing})`);
+  if (stretching) parts.push(`Stretching (${stretching})`);
+  return <span className="jobs">{parts.join(" · ")}…</span>;
+}
+
 export default function TopBar() {
   const p = useProject((s) => s.project)!;
   const apply = useProject((s) => s.apply);
@@ -105,6 +115,7 @@ export default function TopBar() {
           onBlur={() => name.trim() && name !== p.name && apply("Rename project", (d) => void (d.name = name.trim()))}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
         />
+        <Jobs />
         <span className={`save ${saveState}`}>{saveState === "saving" ? "Saving…" : saveState === "error" ? "Not saved" : "Saved"}</span>
       </div>
 
@@ -135,7 +146,7 @@ export default function TopBar() {
 
       <div className="group">
         <label title="Project tempo">
-          BPM <NumberField value={p.bpm} min={20} max={300} step={0.01} onCommit={(v) => apply("Set tempo", (d) => void (d.bpm = v))} width={64} />
+          BPM <NumberField value={p.bpm} min={20} max={300} step={0.01} onCommit={(v) => actions.setTempo(Math.round(v * 100) / 100)} width={64} />
         </label>
         <label title="Beats per bar">
           Sig <NumberField value={p.beatsPerBar} min={1} max={12} step={1} onCommit={(v) => apply("Set time signature", (d) => void (d.beatsPerBar = Math.round(v)))} width={40} />
@@ -143,7 +154,7 @@ export default function TopBar() {
         </label>
         <label>
           Key
-          <select value={p.key} onChange={(e) => apply("Set key", (d) => void (d.key = e.target.value))}>
+          <select value={p.key} onChange={(e) => actions.setKey(e.target.value)} title="Project key. Clips set to follow key are pitch-shifted to it.">
             {KEYS.map((k) => (
               <option key={k} value={k}>{k || "—"}</option>
             ))}

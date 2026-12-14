@@ -56,7 +56,8 @@ export type Track = {
 
 /**
  * A clip plays the source region [offset, offset + length) of an asset.
- * Non-looping: duration === length and phase === 0.
+ * offset, length and phase are SOURCE seconds; start, duration and fades are TIMELINE seconds.
+ * Non-looping: duration === length / rate and phase === 0.
  * Looping: the region repeats to fill `duration`; `phase` is where in the
  * region playback starts at the clip's left edge.
  */
@@ -71,9 +72,32 @@ export type Clip = {
   duration: number; // seconds on the timeline
   loop: boolean;
   phase: number; // seconds into the region at the clip's left edge
-  fadeIn: number; // seconds
-  fadeOut: number; // seconds
+  fadeIn: number; // seconds (timeline)
+  fadeOut: number; // seconds (timeline)
   gain: number; // dB
+
+  // ---- Tempo and key (phase 2) ----
+  /** Manual override of the clip's own tempo; null = use the asset's detected tempo. */
+  sourceBpm: number | null;
+  /** Manual override of the clip's own key ("D minor"); null = use detected key. */
+  sourceKey: string | null;
+  /** Follow project tempo (time-stretch). */
+  warp: boolean;
+  /** Follow project key (pitch-shift). */
+  keyLock: boolean;
+  /** Extra manual transpose, semitones. */
+  transpose: number;
+  /** Derived, kept in sync by normalizeProject: playback speed (timeline = source / rate). */
+  rate: number;
+  /** Derived: total pitch shift in semitones. */
+  pitch: number;
+};
+
+export type Analysis = {
+  bpm: number | null;
+  bpmConfidence: number; // essentia RhythmExtractor2013 confidence, 0..~5.3
+  key: string | null; // "D minor"
+  keyStrength: number; // 0..1
 };
 
 export type Asset = {
@@ -83,6 +107,8 @@ export type Asset = {
   mime: string;
   duration: number; // seconds
   channels: number;
+  /** Detected tempo/key. Missing = not analysed yet. */
+  analysis?: Analysis;
 };
 
 export type Master = {

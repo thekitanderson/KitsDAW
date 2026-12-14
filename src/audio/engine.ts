@@ -1,8 +1,11 @@
-import type { Project } from "@/lib/types";
+import type { Clip, Project } from "@/lib/types";
+import { useUi } from "@/lib/store";
+import { needsVariant, renderStretched, variantKey } from "./stretch";
 import { anySolo, createMaster, createTrackChannel, LIMITER_URL, scheduleClips, type MasterChannel, type TrackChannel } from "./graph";
 import { computePeaks, type Peaks } from "./peaks";
 
 export const ENGINE_SAMPLE_RATE = 48000;
+const KEEP_UNUSED_VARIANTS = 4;
 
 /** Live playback engine. One per page. */
 class Engine {
@@ -11,6 +14,10 @@ class Engine {
   channels = new Map<string, TrackChannel>();
   buffers = new Map<string, AudioBuffer>();
   peaks = new Map<string, Peaks>();
+  /** Stretched/shifted copies of assets, by variantKey. */
+  variants = new Map<string, AudioBuffer>();
+  private pendingVariants = new Map<string, Promise<AudioBuffer | null>>();
+  private renderChain: Promise<unknown> = Promise.resolve();
 
   private sources: AudioScheduledSourceNode[] = [];
   private playing = false;
@@ -35,11 +42,69 @@ class Engine {
     this.peaks.set(assetId, computePeaks(buf));
   }
 
-  /** Decoded audio held in memory, bytes. */
+  /** Decoded audio held in memory, bytes (originals + stretched copies). */
   memoryBytes(): number {
     let n = 0;
-    for (const b of this.buffers.values()) n += b.length * b.numberOfChannels * 4;
+    for (const b of [...this.buffers.values(), ...this.variants.values()]) n += b.length * b.numberOfChannels * 4;
     return n;
+  }
+
+  /** The buffer a clip plays from (its time axis is source seconds / clip.rate), or undefined if not ready. */
+  bufferFor = (c: Clip): AudioBuffer | undefined => {
+    if (!needsVariant(c.rate, c.pitch)) return this.buffers.get(c.assetId);
+    return this.variants.get(variantKey(c.assetId, c.rate, c.pitch));
+  };
+
+  isReady = (c: Clip) => !!this.bufferFor(c);
+
+  /** Start (or join) the render of a clip's stretched copy. Renders run one at a time. */
+  ensureVariant(c: Clip): Promise<AudioBuffer | null> {
+    const ready = this.bufferFor(c);
+    if (ready) return Promise.resolve(ready);
+    const key = variantKey(c.assetId, c.rate, c.pitch);
+    const pending = this.pendingVariants.get(key);
+    if (pending) return pending;
+    const src = this.buffers.get(c.assetId);
+    if (!src) return Promise.resolve(null);
+    const { rate, pitch } = c;
+    const ui = useUi.getState();
+    ui.set({ stretching: ui.stretching + 1 });
+    const job = this.renderChain.then(async () => {
+      try {
+        const buf = await renderStretched(src, rate, pitch);
+        this.variants.set(key, buf);
+        return buf;
+      } catch (e) {
+        useUi.getState().toast(`Stretch failed: ${(e as Error).message}`, "error");
+        return null;
+      } finally {
+        this.pendingVariants.delete(key);
+        const u = useUi.getState();
+        u.set({ stretching: Math.max(0, u.stretching - 1), audioVersion: u.audioVersion + 1 });
+        // Newly ready audio joins playback without stopping it.
+        if (this.playing && this.project) this.reschedule(this.position());
+      }
+    });
+    this.renderChain = job.catch(() => {});
+    this.pendingVariants.set(key, job);
+    return job;
+  }
+
+  /** Every stretched copy the project needs, rendered. For export. */
+  async ensureAllVariants(p: Project) {
+    await Promise.all(p.clips.map((c) => this.ensureVariant(c)));
+  }
+
+  private syncVariants(p: Project) {
+    const wanted = new Set<string>();
+    for (const c of p.clips) {
+      if (!needsVariant(c.rate, c.pitch)) continue;
+      wanted.add(variantKey(c.assetId, c.rate, c.pitch));
+      void this.ensureVariant(c);
+    }
+    // Keep the few most recent unused copies so undo/redo doesn't re-render; free the rest.
+    const unused = [...this.variants.keys()].filter((k) => !wanted.has(k));
+    for (const k of unused.slice(0, Math.max(0, unused.length - KEEP_UNUSED_VARIANTS))) this.variants.delete(k);
   }
 
   /** Bring the graph in line with the project. Cheap; call on every change. */
@@ -77,7 +142,12 @@ class Engine {
     }
     this.lastClips = p.clips;
     this.lastTrackKeys = trackKeys;
+    if (p.clips !== this.lastVariantClips) {
+      this.lastVariantClips = p.clips;
+      this.syncVariants(p);
+    }
   }
+  private lastVariantClips: unknown = null;
 
   get isPlaying() {
     return this.playing;
@@ -105,7 +175,7 @@ class Engine {
     this.posStart = from;
     const inputs = new Map<string, AudioNode>();
     for (const [id, ch] of this.channels) inputs.set(id, ch.input);
-    this.sources = scheduleClips(ctx, this.project.clips, this.buffers, inputs, from, when);
+    this.sources = scheduleClips(ctx, this.project.clips, this.bufferFor, inputs, from, when);
   }
 
   pause(): number {

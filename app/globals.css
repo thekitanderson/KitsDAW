@@ -139,3 +139,16 @@ input[type="range"] { accent-color: var(--accent); }
 .toast { background: #2b2e35; border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; max-width: 70vw; }
 .toast.error { border-color: var(--danger); }
 .busy { position: fixed; top: 50px; left: 50%; transform: translateX(-50%); background: var(--accent); color: #111; padding: 6px 14px; border-radius: 6px; font-weight: 600; z-index: 60; }
+
+/* Phase 2: tempo & key */
+.jobs { color: var(--accent); font-size: 11px; }
+.music-badge { position: absolute; bottom: 2px; left: 14px; font-size: 10px; color: rgba(255,255,255,0.75); pointer-events: none; white-space: nowrap; text-shadow: 0 1px 2px #000; display: flex; gap: 6px; }
+.music-badge b { color: var(--accent); font-weight: 600; }
+.music-badge i { color: var(--solo); }
+.clip.pending .wave { opacity: 0.35; }
+.music { margin-top: 10px; }
+.music h4 { margin: 0 0 6px; font-size: 12px; }
+.check { display: flex; align-items: center; gap: 6px; font-size: 12px; margin: 5px 0; }
+.check input:disabled + * , .check:has(input:disabled) { color: var(--dim); }
+.hint.warn { color: var(--solo); }
+.modal a { color: var(--accent); }
