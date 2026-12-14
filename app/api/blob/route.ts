@@ -1,25 +1,30 @@
 import { logged } from "@/server/http";
-import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
+import { handleUploadPresigned, type HandleUploadPresignedBody } from "@vercel/blob/client";
+import { issueSignedToken } from "@vercel/blob";
 import { unauthorized, userFrom } from "@/server/auth";
 
 export const dynamic = "force-dynamic";
 
-/** Issues short-lived tokens so the browser can upload audio straight to the private Blob store. */
+const HOUR = 60 * 60 * 1000;
+
+/**
+ * Signs a one-hour upload URL so the browser can send audio straight to the private Blob store.
+ * Works with the store's OIDC connection (BLOB_STORE_ID) or a read-write token.
+ */
 export const POST = logged("/api/blob", async (req: Request) => {
   if (!(await userFrom(req))) return unauthorized();
-  try {
-    const body = (await req.json()) as HandleUploadBody;
-    const json = await handleUpload({
-      body,
-      request: req,
-      onBeforeGenerateToken: async (pathname) => {
-        if (!/^audio\/[A-Za-z0-9_-]{1,64}$/.test(pathname)) throw new Error("Bad path");
-        // Default token life is 30 s: too short for a big WAV on a home connection.
-        return { addRandomSuffix: false, allowOverwrite: true, validUntil: Date.now() + 60 * 60 * 1000 };
-      },
-    });
-    return Response.json(json);
-  } catch (e) {
-    return Response.json({ error: (e as Error).message }, { status: 400 });
-  }
+  const body = (await req.json()) as HandleUploadPresignedBody;
+  // No completion callback is configured, so only URL requests are expected here.
+  if (body.type !== "blob.generate-presigned-url") return Response.json({ error: "Unsupported" }, { status: 400 });
+  if (!/^audio\/[A-Za-z0-9_-]{1,64}$/.test(body.payload.pathname)) return Response.json({ error: "Bad path" }, { status: 400 });
+  const json = await handleUploadPresigned({
+    body,
+    request: req,
+    webhookPublicKey: "unused", // only checked for completion callbacks, which this route rejects above
+    getSignedToken: async (pathname) => ({
+      token: await issueSignedToken({ pathname, operations: ["put"], validUntil: Date.now() + HOUR }),
+      urlOptions: { addRandomSuffix: false, allowOverwrite: true, validUntil: Date.now() + HOUR },
+    }),
+  });
+  return Response.json(json);
 });

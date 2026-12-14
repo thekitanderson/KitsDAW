@@ -6,7 +6,7 @@
  * Two devices: each save sends the cloud version it last saw (`base`). If the cloud copy has
  * moved on since, the server refuses (409) and saving pauses until Kit picks a version.
  */
-import { upload } from "@vercel/blob/client";
+import { uploadPresigned } from "@vercel/blob/client";
 import { createStore, get, set } from "idb-keyval";
 import type { Project } from "@/lib/types";
 import { useUi, type Account } from "@/lib/store";
@@ -19,7 +19,6 @@ export type { CloudListing, CloudSummary } from "@/server/projects";
 const uploaded = typeof indexedDB !== "undefined" ? createStore("kitdaw-cloud", "uploaded") : undefined;
 
 const ui = () => useUi.getState();
-const MULTIPART_BYTES = 16 * 2 ** 20;
 const RETRY_MS = 20_000;
 
 export const signedIn = () => {
@@ -103,11 +102,10 @@ export const markUploaded = (assetId: string) => set(assetId, true, uploaded);
 async function uploadAsset(assetId: string, blob: Blob) {
   const type = blob.type || "application/octet-stream";
   if (ui().account?.storage === "blob") {
-    await upload(`audio/${assetId}`, blob, {
+    await uploadPresigned(`audio/${assetId}`, blob, {
       access: "private",
       handleUploadUrl: "/api/blob",
       contentType: type,
-      multipart: blob.size > MULTIPART_BYTES,
     });
   } else {
     const r = await call(`/api/audio/${assetId}`, { method: "PUT", body: blob, headers: { "Content-Type": type } });
