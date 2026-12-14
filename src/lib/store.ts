@@ -108,10 +108,23 @@ type UiState = {
   audioVersion: number;
   /** Number of stretch renders queued or running. */
   stretching: number;
+  /** Sign-in state from /api/me; null until checked. */
+  account: Account | null;
+  /** Cloud save state for the open project ("off" = not signed in / no cloud). */
+  cloud: CloudState;
+  /** Audio files waiting to upload or uploading. */
+  uploading: number;
   toasts: { id: number; text: string; kind: "info" | "error" }[];
   set: (s: Partial<UiState>) => void;
   toast: (text: string, kind?: "info" | "error") => void;
 };
+
+export type Account = {
+  configured: boolean;
+  user: { email: string; name: string } | null;
+  storage: "blob" | "local" | "none" | null;
+};
+export type CloudState = "off" | "saved" | "saving" | "offline" | "error" | "conflict";
 
 let toastId = 0;
 export const useUi = create<UiState>((set) => ({
@@ -129,6 +142,9 @@ export const useUi = create<UiState>((set) => ({
   analyzing: [],
   audioVersion: 0,
   stretching: 0,
+  account: null,
+  cloud: "off",
+  uploading: 0,
   toasts: [],
   set: (s) => set(s),
   toast: (text, kind = "info") => {

@@ -8,6 +8,7 @@ import { analyze } from "@/audio/analysis";
 import { engine } from "@/audio/engine";
 import { AUDIO_EXT, baseName, decodeAudio, isZipName, mimeFor } from "@/audio/decode";
 import * as db from "@/storage/db";
+import * as cloud from "@/storage/cloud";
 
 const P = () => useProject.getState();
 const ui = () => useUi.getState();
@@ -19,9 +20,16 @@ export async function openProject(p: Project) {
   ui().set({ playing: false, cursor: 0, selection: [], fxTarget: null, busy: "Loading audio…" });
   await engine.init();
   const missing: string[] = [];
-  for (const a of Object.values(p.assets)) {
+  const assets = Object.values(p.assets);
+  let n = 0;
+  for (const a of assets) {
+    n++;
     if (engine.buffers.has(a.id)) continue;
-    const blob = await db.loadAsset(a.id);
+    let blob: Blob | null | undefined = await db.loadAsset(a.id);
+    if (!blob && cloud.signedIn()) {
+      ui().set({ busy: `Downloading audio ${n}/${assets.length}…` });
+      blob = await cloud.downloadAsset(a.id, a.mime).catch(() => null);
+    }
     if (!blob) {
       missing.push(a.name);
       continue;
@@ -61,15 +69,91 @@ export async function analyzeAsset(assetId: string) {
 export async function createProject() {
   const p = newProject();
   await db.saveProject(p);
+  cloud.setBase(p.id, null);
   await openProject(p);
+  cloud.queueSave(p, 0);
+}
+
+/**
+ * Open a project by id from whichever copy is newer: this browser's or the cloud's.
+ * Returns false if neither exists.
+ */
+export async function openById(id: string): Promise<boolean> {
+  const local = await db.loadProject(id);
+  let remote: Project | null = null;
+  let compared = false;
+  if (cloud.signedIn()) {
+    cloud.forget(id); // re-compared with the cloud below
+    try {
+      ui().set({ busy: "Loading from cloud…" });
+      remote = await cloud.fetchCloudProject(id);
+      compared = true;
+    } catch {
+      // offline or server trouble: fall back to the browser copy; sync compares again later
+    } finally {
+      ui().set({ busy: null });
+    }
+  }
+  let p = local;
+  if (remote && (!local || remote.updatedAt > local.updatedAt)) {
+    p = remote;
+    await db.saveProject(remote);
+  }
+  if (!p) return false;
+  if (compared) cloud.setBase(id, remote?.updatedAt ?? null);
+  await openProject(p);
+  // Local copy newer than the cloud (edited offline, or never uploaded): push it now.
+  if (cloud.signedIn() && (!remote || p.updatedAt > remote.updatedAt)) cloud.queueSave(p, 0);
+  return true;
+}
+
+/** The cloud copy changed on another device since this one loaded it: let Kit pick a version. */
+export async function resolveConflict() {
+  const p = P().project;
+  if (!p || cloud.conflictProject() !== p.id) return;
+  if (confirm(`"${p.name}" was changed on another device.\n\nOK: load that version (edits made here since then are dropped).\nCancel: more options.`)) {
+    const c = await cloud.takeCloud(p.id);
+    if (c) await openProject(c);
+    else ui().toast("The cloud copy is gone; keeping this version.", "error");
+    if (!c) cloud.keepMine({ ...p, updatedAt: Date.now() });
+    return;
+  }
+  if (confirm("Overwrite the cloud copy with this browser's version? The other device's changes will be lost.")) {
+    const mine = { ...p, updatedAt: Date.now() };
+    await db.saveProject(mine);
+    cloud.keepMine(mine);
+  }
+}
+
+export async function signOut() {
+  await cloud.signOut();
+  ui().toast("Signed out. Projects save to this browser only.");
+}
+
+function authResultFromUrl() {
+  const url = new URL(window.location.href);
+  const r = url.searchParams.get("auth");
+  if (!r) return;
+  url.searchParams.delete("auth");
+  window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  if (r === "denied") ui().toast("That Google account isn't allowed to sign in here.", "error");
+  else if (r === "failed") ui().toast("Sign-in failed. Try again.", "error");
 }
 
 export async function boot() {
   await db.requestPersistence();
+  await cloud.checkAccount();
+  authResultFromUrl();
   const last = db.getLastProjectId();
-  const p = (last && (await db.loadProject(last))) || (await db.listProjects())[0];
-  if (p) await openProject(p);
-  else await createProject();
+  if (last && (await openById(last))) return;
+  const locals = await db.listProjects();
+  let newest: { id: string; updatedAt: number } | undefined = locals[0];
+  if (cloud.signedIn()) {
+    const c = (await cloud.listCloud().catch(() => null))?.projects[0];
+    if (c && (!newest || c.updatedAt > newest.updatedAt)) newest = c;
+  }
+  if (newest && (await openById(newest.id))) return;
+  await createProject();
 }
 
 // ---------- Import ----------
@@ -331,7 +415,9 @@ export async function importBundle(file: File) {
     updatedAt: Date.now(),
   };
   await db.saveProject(restored);
+  cloud.setBase(restored.id, null);
   await openProject(restored);
+  cloud.queueSave(restored, 0);
 }
 
 // ---------- Tempo and key ----------

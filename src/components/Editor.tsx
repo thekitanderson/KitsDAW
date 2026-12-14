@@ -4,6 +4,7 @@ import { useProject, useUi } from "@/lib/store";
 import { engine } from "@/audio/engine";
 import * as actions from "@/lib/actions";
 import { saveProject } from "@/storage/db";
+import { queueSave } from "@/storage/cloud";
 import TopBar from "./TopBar";
 import Timeline from "./Timeline";
 import Mixer from "./Mixer";
@@ -21,6 +22,7 @@ function useAutosave() {
       try {
         await saveProject(p);
         useUi.getState().set({ saveState: "saved" });
+        queueSave(p);
       } catch {
         useUi.getState().set({ saveState: "error" });
         useUi.getState().toast("Couldn't save to browser storage.", "error");

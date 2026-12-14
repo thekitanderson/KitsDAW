@@ -17,6 +17,8 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
 button, input, select { font: inherit; color: inherit; }
+a.button { background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 3px 9px; cursor: pointer; white-space: nowrap; }
+a.button:hover { border-color: #4a505b; }
 button { background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 3px 9px; cursor: pointer; white-space: nowrap; }
 button:hover:not(:disabled) { border-color: #4a505b; }
 button:disabled { opacity: 0.4; cursor: default; }
@@ -38,7 +40,10 @@ input[type="range"] { accent-color: var(--accent); }
 .topbar .group.right { margin-left: auto; }
 .topbar label { display: flex; align-items: center; gap: 4px; color: var(--dim); }
 .proj-name { width: 150px; font-weight: 600; }
-.save { color: var(--dim); font-size: 11px; width: 56px; }
+.save { color: var(--dim); font-size: 11px; white-space: nowrap; }
+button.save { padding: 2px 8px; border-color: var(--danger); }
+a.button { display: inline-flex; align-items: center; text-decoration: none; color: inherit; }
+.signin { font-size: 11px; }
 .save.error { color: var(--danger); }
 .transport button { min-width: 34px; }
 .clock { display: flex; flex-direction: column; align-items: flex-start; font-variant-numeric: tabular-nums; background: #0e0f12; border: 1px solid var(--line); border-radius: 4px; padding: 1px 8px; min-width: 92px; }
@@ -135,6 +140,8 @@ input[type="range"] { accent-color: var(--accent); }
 .project-list li { display: flex; gap: 8px; align-items: center; padding: 8px 6px; border-top: 1px solid var(--line); }
 .project-list li.current b::after { content: " (open)"; color: var(--dim); font-weight: 400; }
 .project-list small { color: var(--dim); }
+.modal footer p { margin: 6px 0 0; }
+button.link-inline { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font-size: inherit; }
 .toasts { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; z-index: 60; }
 .toast { background: #2b2e35; border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; max-width: 70vw; }
 .toast.error { border-color: var(--danger); }

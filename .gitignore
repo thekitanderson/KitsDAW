@@ -6,3 +6,4 @@ out
 next-env.d.ts
 .env*
 public/vendor
+.data

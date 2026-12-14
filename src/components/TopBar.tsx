@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { useProject, useUi } from "@/lib/store";
+import { useProject, useUi, type CloudState } from "@/lib/store";
 import { KEYS } from "@/lib/defaults";
 import { formatBars, formatTime, type Grid } from "@/lib/clipOps";
 import * as actions from "@/lib/actions";
@@ -91,6 +91,42 @@ function Jobs() {
   return <span className="jobs">{parts.join(" · ")}…</span>;
 }
 
+function SaveStatus({ saveState }: { saveState: "saved" | "saving" | "error" }) {
+  const account = useUi((s) => s.account);
+  const cloudState = useUi((s) => s.cloud);
+  const uploading = useUi((s) => s.uploading);
+  if (saveState === "error") return <span className="save error">Not saved</span>;
+  if (cloudState === "off") {
+    return (
+      <>
+        <span className={`save ${saveState}`} title="Saved in this browser only">{saveState === "saving" ? "Saving…" : "Saved in browser"}</span>
+        {account?.configured && !account.user && (
+          <a className="button signin" href="/api/auth/login" title="Sign in with Google to save projects and audio to the cloud">
+            Sign in
+          </a>
+        )}
+      </>
+    );
+  }
+  const text: Record<Exclude<CloudState, "off">, string> = {
+    saved: saveState === "saving" ? "Saving…" : "Saved to cloud",
+    saving: uploading ? `Uploading ${uploading} file${uploading > 1 ? "s" : ""}…` : "Saving…",
+    offline: "Offline · saved in browser",
+    error: "Cloud save failed · retrying",
+    conflict: "Changed elsewhere · choose",
+  };
+  const cls = cloudState === "error" || cloudState === "conflict" ? "error" : cloudState === "saved" && saveState !== "saving" ? "saved" : "saving";
+  return cloudState === "conflict" ? (
+    <button className="save error" onClick={() => void actions.resolveConflict()} title="This project was saved on another device after you opened it here">
+      {text.conflict}
+    </button>
+  ) : (
+    <span className={`save ${cls}`} title={account?.user ? `Signed in as ${account.user.email}` : undefined}>
+      {text[cloudState]}
+    </span>
+  );
+}
+
 export default function TopBar() {
   const p = useProject((s) => s.project)!;
   const apply = useProject((s) => s.apply);
@@ -116,7 +152,7 @@ export default function TopBar() {
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
         />
         <Jobs />
-        <span className={`save ${saveState}`}>{saveState === "saving" ? "Saving…" : saveState === "error" ? "Not saved" : "Saved"}</span>
+        <SaveStatus saveState={saveState} />
       </div>
 
       <div className="group">
