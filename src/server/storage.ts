@@ -14,7 +14,8 @@ export type StoredFile = { pathname: string; size: number; uploadedAt: number };
 export type Mode = "blob" | "local" | "none";
 
 export function mode(): Mode {
-  if (process.env.BLOB_READ_WRITE_TOKEN) return "blob";
+  // A token, or a connected store id used with Vercel's OIDC token.
+  if (process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID) return "blob";
   // Deployed functions have no writable disk worth keeping: no Blob store means no cloud.
   if (process.env.VERCEL) return "none";
   return "local";
